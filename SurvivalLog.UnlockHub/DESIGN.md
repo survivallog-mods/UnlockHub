@@ -13,6 +13,8 @@
 - **属性上限解锁**（2026-11-10；v1.12.1 补齐第二道锁）：主界面四条属性（饱腹/心态/精力/生命）
   的"上限值"封顶 500→可配 500~9999 默认 999，上限增益 buff 的 200 层叠层同步放开（听音乐/浇水/
   看书等日常动作每层+2，官方叠满即零效果）；只解除封顶不白送数值；隐藏属性健康/NPC 属性不动；见 §12。
+- **尸潮期操作解锁**（2026-12-04，v1.13.0）：丧尸进攻期间防御设施也能安装、移动、拆除、维修（含机器人）；调用作用域放行，零轮询。见 §13。
+- **可选角色全解锁**（2026-12-12，v1.14.0）：跳过剧情前置，角色表里所有角色开局即可选；不写存档，关开关即还原。见 §14。
 - 纯内存表编辑、零 Harmony、幂等。**全部功能有 cfg 开关（关=还原官方值）**：藤蔓/花种/防御配方
   各自独立开关；生存规划互通（Plan.ClearPool）/花瓶配方（Plan.VaseRecipe，2026-10-24 起有开关）；
   General.Enabled 总开关（ModCenter 启停位）false=全功能还原官方并停写。
@@ -99,9 +101,11 @@
 | 项 | 默认 | 说明（人话版，与插件 cfg 描述一致） |
 |---|---|---|
 | General.Enabled | true | 总开关：false=全部改回游戏原样；下次启动不加载 |
+| Character.UnlockAll | true | 可选角色全解锁：大学生、仓库管理员不做前置剧情直接可选；无尽模式角色不在此列（见 §14） |
 | UnlockVine | true | 藤蔓全角色：任何角色收庄稼可能捡到爬山虎种子、能种藤蔓（原生仅大学生）；防御门槛保留官方 |
 | UnlockFlowerSeeds | true | 花种子全角色：任何角色收庄稼可能捡到花朵种子（原生仅大学生）；2026-10-24 默认改 true |
 | ShareDefenseRecipes | true | 防御配方互通（本版官方已统一，空转留作保险） |
+| Defense.UnlockWaveOps | true | 尸潮期操作解锁：丧尸进攻期间防御设施照样能装、能挪、能拆、能修（含机器人）；注意会降低难度（见 §13） |
 | Plan.ClearPool | true | 生存规划全角色：46 项功能类专属规划谁都能刷能买（已购不退；房屋扩建类不通融）；false=还原 |
 | Plan.VaseRecipe | true | 花瓶全角色：制作等级 1 谁都能学做花瓶（原生仅大学生剧情送）；false=还原 |
 | Trade.UnlockTrade | true | 交易解锁：无人机货架买完即刷（官方旧版行为）；false=还原（见 §9） |
@@ -179,6 +183,14 @@ cfg 文件名 `com.local.survivallog.roleunlock.cfg`（Guid `com.local.survivall
 - **2026-11-11 v1.12.1：属性上限解锁补第二道锁**（buff 叠层 200，§12）：依赖登记追加
   `_Config_Buff_Dict`：`MaxLayerCount`/`Name_Local`/`Name`。
 - 版本与发版（2026-10-28 起，v2 迁移后）：版本号单源=本仓 csproj <Version>（作者定义）；单 mod 发版=本仓 .\release.ps1；ModShared 改动源=中枢仓 suite\ModShared（push_modshared 推送）。
+- **2026-12-04 新增（v1.13.0）：尸潮期操作解锁**（`WaveOpUnlocker.cs`，§13）：9 个 Harmony 挂载点（总闸
+  `TowerWaveManager.IsWaveOperationLocked` + 作用域 8）已登记 `tools/gamekb/moddeps.json` 的 harmony 段——
+  游戏更新后跑 modcompat_check 重点看这 9 行是否仍 [ok]。
+- **2026-12-12 新增（v1.14.0）：可选角色全解锁**（`CharacterUnlocker.cs`，§14）：依赖登记
+  （`tools/gamekb/moddeps.json` configFields 新增 `_Config_PlayerSelect_Dict`：`IsUnlocked`/`Name_Local`）——
+  它只核表字段，核不了选人页的判定结构，游戏更新后要人工看一眼选人页；同次把内嵌 `modcenter.json` 整体迁到
+  mcSpec 3（套件指南 §10.2：删 id/en/suite/order/def/普通 type）——只有 ModCenter 2.5.0 起认得 mcSpec 3，
+  更早的面板会整单忽略、详情页退化为仅启停（配置项与使用说明都不显示，仍可手改 cfg）。
 
 ## 9. 交易解锁（2026-11-02，v1.8.0；本 mod 首个非角色线功能 + 首个 Harmony 补丁线）
 
@@ -341,3 +353,56 @@ cfg 文件名 `com.local.survivallog.roleunlock.cfg`（Guid `com.local.survivall
   吃/睡觉等回复随新上限到顶；改 CapValue=2000 后下一轮日志重写为 2000（封顶在场角色过图生效、
   buff 叠层即时）；关闭开关自动还原 500/官方叠层（封顶在场角色过图后生效、叠层即时）；隐藏属性
   健康与 NPC 邻居等仍按官方封顶；存档无本 mod 写入痕迹。
+
+## 13. 尸潮期操作解锁——安装 / 移动 / 拆除 / 维修（2026-12-04，v1.13.0）
+
+设计全文与反汇编取证：`docs/superpowers/specs/2026-12-04-defense-wave-op-unlock-design.md`（§九为 2026-12-05
+对 build 27111138 的重验更正）；选型取舍见 `docs/adr/0001-call-scoped-wave-operation-bypass.md`。
+
+- **行为**：丧尸进攻期间防御设施可安装、移动、拆除、手动维修、派机器人维修，机器人照常自动接单维修。
+  只放开什么时候能操作，不动波次、刷怪、耐久、维修耗材；尸潮期外出探索、门上探索按钮、零星丧尸、
+  紧张度、陌生人救援等其余限制保持官方。会降低难度（设施可以边被打边修）。
+- **机制**：总闸 `TowerWaveManager.IsWaveOperationLocked()`（0x28F1AF0）= `State != Idle && State != Retreat`，
+  全游戏只有直接调用（13 处）、无内联副本。四类操作的锁都在它下游：
+  - 安装 / 移动：`InstallPlanManager.IsTowerSlotLockedByWave`（选槽与落地）；
+  - 拆除：事件 35007 → `TowerDefensePlanBridge.OnQueryWaveOperationLocked`（全游戏单一收发）；
+  - 手动维修 / 派机器人：`Furniture.BuildSingleBtnData` 里维修按钮置灰（经 `ProcessSelect` 与
+    `GetAvailableFurnitureFuncsForRecommend` 到达），点击后的执行不再判断；
+  - 机器人：锁在 `RepairChoreManager.TryPickChore` 内，经三个行为树节点与 `RobotComponent.TickRepairWake` 到达。
+- **实现**：调用作用域放行——总闸挂 postfix，仅当放行计数 > 0 时把结果改为 false；每类操作挂它专用的小函数
+  （prefix 进计数、finalizer 退计数）。共 9 个挂载点（总闸 1 + 作用域 8），全部在 `WaveOpUnlocker.cs`，
+  由 `UnlockHubPlugin.Load` 的逐类挂载循环自动发现并隔离挂载；补丁方法参数不含 il2cpp 泛型。
+  无常驻轮询、定时器、每帧逻辑。
+- **配置**：`Defense.UnlockWaveOps`（默认 true），每次调用时读取，关闭立即生效；受 `General.Enabled` 管辖。
+- **已知限制**：新装或移位的设施约 2 秒内不被当作障碍（官方扫描周期）；计数进出必须成对，泄漏即全局放行
+  （连外出探索也放开）；不给防御设施补登记危机血条（官方从不对设施登记）。未实测：人物穿过丧尸去操作会不会被打断。
+- **验证清单（装机）**：见 spec 第七节与 plan Task 5——首跑无任何 `patch 挂载失败 WaveOp` 行（警告里打的是
+  补丁类名，如 `WaveOpGate`），尸潮中出现首次放行日志；尸潮中四类操作与机器人；外出探索仍被拒；
+  关开关立即还原；非尸潮回归。
+
+## 14. 可选角色全解锁——跳过剧情前置（2026-12-12，v1.14.0）
+
+设计全文与反汇编取证：`docs/superpowers/specs/2026-12-12-character-unlock-all-design.md`；选型取舍见
+`docs/adr/0002-table-edit-character-unlock.md`（build 27111138）。
+
+- **行为**：角色表里所有角色开局即可选，不做前置剧情。只放开能不能选，不动角色各自的剧情、数值与专属内容。
+- **机制**：官方解锁状态存在存档历史 `HistoryData.UnlockedPlayerSelectIds`（写入点：邻居营救完成 → 大学生、
+  大学生线事件 51902 仓管脱困 → 仓库管理员、结局链 1→2→3）。选人页 `Reducer_Web_SelectPeople.RA_Open`（0x2D08DF0）
+  逐行构建条目时**先读表字段 `Config_PlayerSelect.IsUnlocked`（0x48），为 true 就不再查存档列表**；ID 4 被硬编码
+  跳过。开局 `RA_StartGame`（0x2D0AAC0）只认页面的 `isLocked`，下游 `OnSelectPeopleStartGame` / `CreateNewGame`
+  与前端都不二次校验；经两个访问器取到角色行的 27 处代码里只有选人页读该字段 → 一处表改写全链路生效。
+- **实现**：`CharacterUnlocker.cs`，由 `RoleTable.Apply` 在属性上限线之后调用（角色表未就绪 = 整轮重试）。
+  遍历 `_Config_PlayerSelect_Dict`，按行 ID 记下首读的 `IsUnlocked` 为原值；目标值 = 开关开 ? true : 原值，
+  当前值不同才写。对全表行生效，不写死角色编号、不附加放行条件（退伍军人那一行同样置 true，官方选人页跳过
+  该 ID，玩家看不到变化）。零 Harmony、零存档写入。
+- **配置**：`Character.UnlockAll`（默认 true），受 `General.Enabled` 管辖；改动触发 Rerun，下一轮改写或还原，
+  选人页每次打开都重新读表。同次把内嵌 `modcenter.json` 整体迁到 mcSpec 3（套件指南 §10.2）。
+- **已知边界**：主菜单背景（`ReduxUISystem.GetMain3dScenePath` 读存档列表）、NEW 标记与解锁提示不随动；
+  无尽模式入口另有一层 `endlessLocked`（剧情档到过第 20 天）不覆盖；配置表就绪前打开的选人页仍是官方状态，
+  重开即新；游戏更新后官方若不再先读 `IsUnlocked`，本功能静默退回官方行为；ModCenter 低于 2.5.0 不认
+  mcSpec 3，详情页退化为仅启停（配置项与使用说明都不显示，仍可手改 cfg）。
+- **退伍军人**：当前版本未实装（选人页跳过、场景与剧情未进包），解不了；官方上线后若删掉那行跳过且判定结构
+  不变，本功能零改动生效。上线后核对三项见 spec 第六节。
+- **验证清单（装机）**：见 spec 第七节——首跑三行迁移日志；大学生、仓库管理员可选且能开局；无尽入口不受
+  影响；关开关还原；面板为 mcSpec 3 定制页共 8 组；存档无本 mod 写入痕迹；已开的存档在关开关后照常读档、
+  过图、存档（续玩与读档路径不读解锁状态：解锁列表全镜像 7 处读取、`IsUnlocked` 仅选人页读，均不在该路径）。

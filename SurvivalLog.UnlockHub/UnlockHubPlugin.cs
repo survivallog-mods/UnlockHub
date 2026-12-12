@@ -75,16 +75,18 @@ public sealed class UnlockHubPlugin : BasePlugin
     public const string Guid = "com.local.survivallog.unlockhub";
     public const string Name = "UnlockHub";
     // 跟随套件 version.json，发版时与套件同步（版本号由作者定义）
-    public const string Version = "1.12.2";
+    public const string Version = "1.14.0";
 
     internal static ManualLogSource Log;
 
     // General.Enabled 总开关（ModCenter 启停位，2026-10-24）：false=全功能还原官方并停写；
     // 下次启动不加载（不创建 Ticker，零日志零改写）。
     internal static ConfigEntry<bool> Enabled;
+    internal static ConfigEntry<bool> UnlockCharacters;
     internal static ConfigEntry<bool> UnlockVine;
     internal static ConfigEntry<bool> UnlockFlowerSeeds;
     internal static ConfigEntry<bool> ShareDefenseRecipes;
+    internal static ConfigEntry<bool> UnlockWaveOps;
     internal static ConfigEntry<bool> ClearPool;
     internal static ConfigEntry<bool> VaseRecipe;
     // 交易解锁（2026-11-02，本 mod 首个非角色线功能）：postfix 删货架快照，见 TradeShelfRefresher.cs
@@ -104,12 +106,16 @@ public sealed class UnlockHubPlugin : BasePlugin
         Log = base.Log;
         // General.Enabled 放最前 Bind（保证 cfg 键已生成后才可能早退）
         Enabled = Config.Bind("General", "Enabled", true, "总开关：false=全部改回游戏原样；下次启动完全不加载本插件。");
+        UnlockCharacters = Config.Bind("Character", "UnlockAll", true,
+            "可选角色全解锁：不用做前置剧情，大学生、仓库管理员这些角色开局就能直接选（官方要先遇到或通关前一个角色才解锁）。只影响选人页能不能选，无尽模式的角色不在此列。false=改回游戏原样。");
         UnlockVine = Config.Bind("Vine", "UnlockVine", true,
             "藤蔓全角色：任何角色收庄稼时都可能捡到爬山虎种子、能种藤蔓挡尸潮（原本只有大学生会）。false=改回游戏原样。");
         UnlockFlowerSeeds = Config.Bind("Vine", "UnlockFlowerSeeds", true,
             "花种子全角色：任何角色收庄稼时都可能捡到花朵种子、能种花插瓶（原本只有大学生会）。false=改回游戏原样。");
         ShareDefenseRecipes = Config.Bind("Defense", "ShareDefenseRecipes", true,
             "防御配方互通：让所有角色都能做燃烧瓶、电网这类防线道具（当前游戏版本已自带此效果，此项留作保险，不用管）。false=改回游戏原样。");
+        UnlockWaveOps = Config.Bind("Defense", "UnlockWaveOps", true,
+            "尸潮期操作解锁：丧尸进攻期间也能安装、移动、拆除、维修防御设施（含派机器人修），机器人照常自动接单维修。注意会降低难度——设施可以边被打边修；尸潮期间不能外出探索等其余限制不变。false=改回游戏原样。");
         ClearPool = Config.Bind("Plan", "ClearPool", true,
             "生存规划全角色：每日规划商店里，别的角色的专属规划（种花、做菜、存粮、搬东西这些共 46 项）也会刷出来，谁都能买（已买的不退）。注意：各角色的房屋扩建类规划不会互通。false=改回游戏原样（只能刷到自己的）。");
         VaseRecipe = Config.Bind("Plan", "VaseRecipe", true,
@@ -128,6 +134,7 @@ public sealed class UnlockHubPlugin : BasePlugin
 
         System.EventHandler reload = (object s, System.EventArgs e) => { Rerun = true; };
         Enabled.SettingChanged += reload;
+        UnlockCharacters.SettingChanged += reload;
         UnlockVine.SettingChanged += reload;
         UnlockFlowerSeeds.SettingChanged += reload;
         ShareDefenseRecipes.SettingChanged += reload;
@@ -158,7 +165,7 @@ public sealed class UnlockHubPlugin : BasePlugin
         var go = new GameObject("UnlockHub.Ticker");
         Object.DontDestroyOnLoad(go);
         go.AddComponent<RoleTicker>();
-        Log.LogInfo("[UnlockHub] loaded：藤蔓种子全角色可发现 + 防御配方四角色互通 + 生存规划/花瓶配方互通 + 交易解锁（货架买后即刷）+ 探索解锁（每日一次探索点不限次）+ 重生解锁（大重生机会基本不限次）+ 属性上限解锁（饱腹/心态/精力/生命封顶 500→可配 500~9999，含上限增益 buff 叠层 200 同步放开）（表线纯内存编辑，全部功能可在配置关闭还原；General.Enabled=false 全停）");
+        Log.LogInfo("[UnlockHub] loaded：藤蔓种子全角色可发现 + 防御配方四角色互通 + 生存规划/花瓶配方互通 + 交易解锁（货架买后即刷）+ 探索解锁（每日一次探索点不限次）+ 重生解锁（大重生机会基本不限次）+ 属性上限解锁（饱腹/心态/精力/生命封顶 500→可配 500~9999，含上限增益 buff 叠层 200 同步放开） + 尸潮期操作解锁（防御设施安装/移动/拆除/维修） + 可选角色全解锁（跳过剧情前置）（表线纯内存编辑，全部功能可在配置关闭还原；General.Enabled=false 全停）");
         SurvivalLog.ModShared.WelcomeTip.Install(Log);
     }
 }
@@ -182,7 +189,7 @@ internal static class RoleTable
     /// <summary>一轮同步。返回 null=表未就绪；否则 (日志行列表)。</summary>
     internal static List<string> Apply(GameCore.HotUpdate.ConfigManager cm, bool unlockVine,
         bool unlockFlower, bool shareRecipes, bool clearPool, bool vaseRecipe, bool unlockDailyOnce,
-        int attrCap, bool verbose, bool listAll)
+        bool unlockCharacters, int attrCap, bool verbose, bool listAll)
     {
         var lines = new List<string>();
 
@@ -266,6 +273,7 @@ internal static class RoleTable
 
         // ---- 2.7) AttributeStandard：四条上限封顶 500→CapValue（Attribute.UnlockCap，2026-11-10）----
         if (!ApplyAttrCap(cm, attrCap, verbose, listAll, lines)) return null;
+        if (!CharacterUnlocker.Apply(cm, unlockCharacters, verbose, listAll, lines)) return null;
 
         return lines;
     }
@@ -597,6 +605,7 @@ internal sealed class RoleTicker : MonoBehaviour
             on && UnlockHubPlugin.ClearPool.Value,
             on && UnlockHubPlugin.VaseRecipe.Value,
             on && UnlockHubPlugin.UnlockDailyOnce.Value,
+            on && UnlockHubPlugin.UnlockCharacters.Value,
             attrCap,
             false, listAll);
         if (lines == null) { UnlockHubPlugin.Rerun = true; return; } // 配置表未就绪
@@ -629,10 +638,11 @@ internal sealed class RoleTicker : MonoBehaviour
             var vase = on && UnlockHubPlugin.VaseRecipe.Value ? "开" : "关";
             var daily = on && UnlockHubPlugin.UnlockDailyOnce.Value ? "开" : "关";
             var cap = on && UnlockHubPlugin.UnlockCap.Value ? $"开（封顶 {attrCap}）" : "关";
+            var characters = on && UnlockHubPlugin.UnlockCharacters.Value ? "开" : "关";
             UnlockHubPlugin.Log.LogInfo(
                 $"[UnlockHub] 生效：藤蔓全角色解锁={vine}（防御门槛按官方规则保留），" +
                 $"防御配方互通={def}，生存规划互通={pool}，花瓶配方={vase}，探索每日不限次={daily}，" +
-                $"属性上限解锁={cap}。配置改动后自动重写/还原。");
+                $"属性上限解锁={cap}，可选角色全解锁={characters}。配置改动后自动重写/还原。");
         }
     }
 

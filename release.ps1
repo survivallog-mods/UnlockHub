@@ -1,4 +1,4 @@
-# ============ Per-mod release pipeline (self-contained) ============
+﻿# ============ Per-mod release pipeline (self-contained) ============
 # Usage: .\release.ps1 [-Yes] [-PackageOnly]
 #   -PackageOnly  build+package+update.json only (suite publish uses this); no gate/tag/release
 # Version authority: csproj <Version> (author-edited); Plugin.cs const must match.
@@ -64,7 +64,7 @@ if (Test-Path $srcCfg) {
     $txt = $txt -replace '(?m)^(FridgeHeightMult\s*=\s).*$', '${1}1.5'
     $txt = $txt -replace '(?m)^(VehicleWidthMult\s*=\s).*$',  '${1}1.5'
     $txt = $txt -replace '(?m)^(VehicleHeightMult\s*=\s).*$', '${1}1.5'
-    # UnlockHub (原 RoleUnlock): all boolean keys normalized to release default true (final ten keys)
+    # UnlockHub (原 RoleUnlock): all boolean keys normalized to release default true (twelve keys)
     $txt = $txt -replace '(?m)^(Enabled\s*=\s).*$',              '${1}true'
     $txt = $txt -replace '(?m)^(UnlockVine\s*=\s).*$',           '${1}true'
     $txt = $txt -replace '(?m)^(UnlockFlowerSeeds\s*=\s).*$',    '${1}true'
@@ -75,6 +75,8 @@ if (Test-Path $srcCfg) {
     $txt = $txt -replace '(?m)^(UnlockDailyOnce\s*=\s).*$',      '${1}true'
     $txt = $txt -replace '(?m)^(UnlockChances\s*=\s).*$',        '${1}true'
     $txt = $txt -replace '(?m)^(UnlockCap\s*=\s).*$',            '${1}true'
+    $txt = $txt -replace '(?m)^(UnlockWaveOps\s*=\s).*$',       '${1}true'
+    $txt = $txt -replace '(?m)^(UnlockAll\s*=\s).*$',           '${1}true'
     $txt = $txt -replace '(?m)^(CapValue\s*=\s).*$',             '${1}999'
     $txt = $txt -replace '(?m)^(KeepMult\s*=\s).*$',   '${1}2'
     $txt = $txt -replace '(?m)^(Verbose\s*=\s).*$',    '${1}false'
