@@ -45,7 +45,7 @@
 | General.Enabled | true | 总开关：false=全部改回游戏原样，下次启动不加载本插件 |
 | UnlockVine | true | 藤蔓全角色（种子发现/种植/护盾；防御门槛按官方保留） |
 | UnlockFlowerSeeds | true | 花种子全角色 |
-| ShareDefenseRecipes | true | 防御配方互通（当前游戏版本已自带，留作保险） |
+| ShareDefenseRecipes | true | 防御配方互通（四角色拿到全部防御配方，含通用列的燃烧瓶；燃烧瓶在家具规划里花生存点逐节解锁） |
 | Plan.ClearPool | true | 生存规划互通 46 项（已购不退；房屋扩建类不通融） |
 | Plan.VaseRecipe | true | 花瓶配方全角色（制作等级 1 可学） |
 | Trade.UnlockTrade | true | 交易解锁：买完货架自动重新上架（官方旧版行为） |

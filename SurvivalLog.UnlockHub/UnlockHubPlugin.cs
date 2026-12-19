@@ -27,6 +27,9 @@ namespace SurvivalLog.UnlockHub;
 ///    也走它）→ 错角色配方永远查不到解锁等级=工作台不可见。
 ///    本 mod 把每行 P1~P4 四列互相合并成并集（列列相等）→ 取哪列都拿到全量，
 ///    解锁仍受各自防御等级门槛约束（不是白送，只是"可解锁"）。
+///    2026-12-19 修正（build 27500070）：官方取列规则是"本角色列非空用本角色列，否则回退通用列
+///    unlock_recipes"；有角色列的行并集必须并上通用列，否则只在通用列的燃烧瓶三节配方对全部角色
+///    变成"本角色学不到"，家具规划里整条隐藏（见 DESIGN.md §2.7）。
 /// 3) 生存规划互通：清功能类专属天赋 PlayerSelectId（家具位黑名单排除）+ 花瓶配方 325 等级化解锁。
 ///    （2026-10-24 起两线各有独立开关 Plan.ClearPool / Plan.VaseRecipe，默认 true；false=还原官方。）
 /// 4) 交易解锁（2026-11-02 起，首个非角色线功能）：postfix ConsumeActiveShelfStock 删货架快照，
@@ -75,7 +78,7 @@ public sealed class UnlockHubPlugin : BasePlugin
     public const string Guid = "com.local.survivallog.unlockhub";
     public const string Name = "UnlockHub";
     // 跟随套件 version.json，发版时与套件同步（版本号由作者定义）
-    public const string Version = "1.14.0";
+    public const string Version = "1.14.1";
 
     internal static ManualLogSource Log;
 
@@ -113,11 +116,11 @@ public sealed class UnlockHubPlugin : BasePlugin
         UnlockFlowerSeeds = Config.Bind("Vine", "UnlockFlowerSeeds", true,
             "花种子全角色：任何角色收庄稼时都可能捡到花朵种子、能种花插瓶（原本只有大学生会）。false=改回游戏原样。");
         ShareDefenseRecipes = Config.Bind("Defense", "ShareDefenseRecipes", true,
-            "防御配方互通：让所有角色都能做燃烧瓶、电网这类防线道具（当前游戏版本已自带此效果，此项留作保险，不用管）。false=改回游戏原样。");
+            "防御配方互通：让所有角色都能拿到全部防线道具配方（燃烧瓶、电网这些）。官方是按角色分列的：大学生、退伍军人各有一列，燃烧瓶只在打工仔、仓库管理员用的通用列里；开启后四个角色都有全部防御配方。燃烧瓶配方要在「生存规划 → 家具规划」里花生存点一节一节解锁（劣质燃烧瓶→燃烧瓶→烈性燃烧瓶→烈焰配方/广域爆燃），开启后这一串配方对所有角色都能走（末端的烈焰配方/广域爆燃还要「生存规划全角色」也开着）。false=改回游戏原样。");
         UnlockWaveOps = Config.Bind("Defense", "UnlockWaveOps", true,
             "尸潮期操作解锁：丧尸进攻期间也能安装、移动、拆除、维修防御设施（含派机器人修），机器人照常自动接单维修。注意会降低难度——设施可以边被打边修；尸潮期间不能外出探索等其余限制不变。false=改回游戏原样。");
         ClearPool = Config.Bind("Plan", "ClearPool", true,
-            "生存规划全角色：每日规划商店里，别的角色的专属规划（种花、做菜、存粮、搬东西这些共 46 项）也会刷出来，谁都能买（已买的不退）。注意：各角色的房屋扩建类规划不会互通。false=改回游戏原样（只能刷到自己的）。");
+            "生存规划全角色：每日规划商店里，别的角色的专属规划（种花、做菜、存粮、搬东西这些共 46 项）也会刷出来，谁都能买（已买的不退）；「生存规划 → 家具规划」里别的角色专属的强化节点（烈焰配方、广域爆燃这些）同样谁都能买，价格照旧。注意：各角色的房屋扩建类规划不会互通。false=改回游戏原样（只能刷到自己的）。");
         VaseRecipe = Config.Bind("Plan", "VaseRecipe", true,
             "花瓶全角色：制作等级到 1 级，谁都能在工作台学会做花瓶（原本只有大学生的剧情会送）。false=改回游戏原样。");
         UnlockTrade = Config.Bind("Trade", "UnlockTrade", true,
@@ -185,6 +188,8 @@ internal static class RoleTable
 
     // DefenseLv 每行四列原值：rowKey(Lv) -> [P1,P2,P3,P4]
     private static readonly Dictionary<int, List<int>[]> OrigCols = new();
+    // DefenseLv 每行通用列 unlock_recipes 原值：rowKey(Lv) -> 通用列（只读快照，本 mod 从不改写通用列）
+    private static readonly Dictionary<int, List<int>> OrigCommon = new();
 
     /// <summary>一轮同步。返回 null=表未就绪；否则 (日志行列表)。</summary>
     internal static List<string> Apply(GameCore.HotUpdate.ConfigManager cm, bool unlockVine,
@@ -231,12 +236,24 @@ internal static class RoleTable
                     orig = new List<int>[4];
                     for (int i = 0; i < 4; i++) orig[i] = Snapshot(cols[i]);
                     OrigCols[lv] = orig;
+
+                    Il2CppSystem.Collections.Generic.List<int> common;
+                    try { common = row.unlock_recipes; } catch { common = null; }
+                    OrigCommon[lv] = Snapshot(common);
                 }
 
                 if (shareRecipes)
                 {
                     // 并集（保持等级顺序去重；0 是占位"无"不算配方）
                     var union = new List<int>();
+                    // 官方取列规则（build 27500070 实证）：本角色列非空就用本角色列，否则回退通用列。
+                    // 本行有角色列时，四列写成并集后谁都不再回退——并集必须并上通用列，否则只在
+                    // 通用列的配方（Lv2 燃烧瓶 404/405/406）对全部角色变成"本角色学不到"：家具规划
+                    // 里整条隐藏，烈焰配方/广域爆燃失去前置。全空行不并通用列，照旧回退（其他 mod
+                    // 往通用列 Lv4 追加的塔配方不受影响）。
+                    if (OrigCommon.TryGetValue(lv, out var common) && System.Array.Exists(orig, c => c.Exists(v => v != 0)))
+                        foreach (var id in common)
+                            if (id != 0 && !union.Contains(id)) union.Add(id);
                     foreach (var o in orig)
                         foreach (var id in o)
                             if (id != 0 && !union.Contains(id)) union.Add(id);
@@ -248,8 +265,9 @@ internal static class RoleTable
                     if (changed || verbose || listAll)
                     {
                         var joined = string.Join(",", union);
+                        var commonJoined = OrigCommon.TryGetValue(lv, out var oc) ? string.Join(",", oc) : "";
                         lines.Add(changed
-                            ? $"DefenseLv {lv} P1~P4 -> 并集 [{joined}]（原 P1[{string.Join(",", orig[0])}] P2[{string.Join(",", orig[1])}] P3[{string.Join(",", orig[2])}] P4[{string.Join(",", orig[3])}]）"
+                            ? $"DefenseLv {lv} P1~P4 -> 并集 [{joined}]（原 通用[{commonJoined}] P1[{string.Join(",", orig[0])}] P2[{string.Join(",", orig[1])}] P3[{string.Join(",", orig[2])}] P4[{string.Join(",", orig[3])}]）"
                             : $"DefenseLv {lv} 并集 [{joined}]");
                     }
                 }

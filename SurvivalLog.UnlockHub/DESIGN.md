@@ -6,6 +6,7 @@
   并可种植藤蔓、安装到家具、获得藤蔓护盾防御效果。
 - **防御配方全角色互通**：`Config_DefenseLv.unlock_recipes_P1~P4` 四列合并成并集——
   燃烧瓶等角色专属防御配方对全部角色变为**可解锁**（各自的防御等级门槛照旧，不是白送）。
+  2026-12-19 起并集并上通用列 `unlock_recipes`（游戏更新后燃烧瓶只在通用列，旧并集会把它锁死，见 §2.7）。
 - **生存规划互通**（2026-10-24）：46 条功能类专属规划全角色可刷可买（连带大学生 6 条烹饪配方、
   燃烧瓶强化、老主顾互通）；家具位类规划黑名单排除；**已购不清退**——还原只影响后续抽取。
 - **花瓶配方互通**（2026-10-24）：花瓶包裹配方 325 等级化解锁，制作等级 1 全角色可学；
@@ -76,6 +77,7 @@
 - 本版（build 26157732）防御配方数据已挪回**通用列** `unlock_recipes`(0x78)：Lv1[102 维修零件] Lv2[404 劣质/405 普通/406 烈性燃烧瓶] Lv3[402 电网] Lv4[403 机械电锯] Lv5[407 钛合金大门/408 防弹窗]；`unlock_recipes_P1~P4` 四列**全空**——10-23 游戏更新官方已自行统一全角色防御配方。
 - `GetDefenseRequiredLevelForRecipe`(0x2F655D0) 先查通用列再查角色列（两者任一 Contains 即计入），`GetDefenseUnlockRecipes`(0x2F65840) 仍按角色取 P 列——机制未变、数据挪了。
 - 推论：本 mod 的 ShareDefenseRecipes（P1~P4 并集）在本版**空转无害**（空并集），日志表现为 "DefenseLv N 并集 []" 属正常；若未来版本恢复分列则自动重新生效。§5 验证清单中"燃烧瓶出现在并集"一项在本版不适用（原生即全角色）。
+  **2026-12-19 更正**：build 27500070 恢复了分角色列且燃烧瓶留在通用列——"恢复分列则自动重新生效"不成立，旧并集反而把燃烧瓶锁死，见 §2.7。
 
 ### 2.5 花瓶配方 325（2026-10-24 表实证）
 
@@ -83,6 +85,53 @@
   与 434/435 并列三条"真独占"配方（零解锁途径）；作者定案只做 325（434/435 不动）。
 - 锁判定链（§2.3 GetProductionCraftLockReason）里"解锁列表含→解锁"优先于等级线，故 P2
   已获者不受改表影响；改为 craft_level/show_level=1/1 后全角色制作等级 1 可学（对齐工具柜包裹 389 档位）。
+
+### 2.7 家具规划线与防御配方取列规则（2026-12-19 反汇编实证，build 27500070）
+
+游戏 2026-12-17 更新（build 27442676 新增家具规划，现行 27500070）把烈焰配方/广域爆燃从每日规划挪了进去。
+作者实测「燃烧瓶解锁失效」，根因是 **本 mod 的 ShareDefenseRecipes 并集在新表结构下把燃烧瓶配方锁死**。
+
+- **家具规划数据面**：节点 = `Config_FurniturePlan`（ID 0x10 / Tab 0x14 / PreId 0x18 / Cost 0x20 / Sort 0x24 /
+  Kind 0x28；Kind 0=配方、1=改装、2=规划卡强化），用生存点购买（`SurvivalResultsManager.OnBuyFurniturePlan`
+  0x3614070、`BuyFurniturePlanTalentEnhance` 0x3611B00；价格 = 配方 Cost 或规划卡 `LvUpCost`，经
+  `PlanCostRule.CalcFurniturePlanCost` 折扣）。节点→规划卡映射在 `Config_GlobalSetting["FurniturePlanTalentEnh"]`
+  （"节点ID:卡ID|卡ID;…"，`EnsureFurniturePlanTalentEnhParsed` 0x3F96FB0 解析）。
+- **规划卡强化节点的角色锁**：`ConfigManager.IsFurniturePlanTalentEnhAllowedForRole(nodeId, role)`（0x3FB8EF0）读
+  首级规划卡的 `Config_Talent.PlayerSelectId`（空=不限）——与本 mod 清的是同一张表，`Plan.ClearPool` 开启即
+  全角色可见可买，无需新代码；不允许的角色在 UI 侧 `ReduxUI.FurniturePlanNodes.BuildTalentEnhNode`（0x3EB7280）
+  直接不生成节点。官方白名单 [1,3]（打工仔、仓库管理员）。
+- **前置链**：`FindFurniturePlanMissingPre`（0x3612690）逐个查 `PreId` 是否已拥有（`IsFurniturePlanNodeOwned`
+  0x3613350；规划卡节点 = 各级卡全部已激活），未满足时后端拒绝并只打警告日志「[家具规划] 前置未满足」，界面无提示。
+  烈焰配方/广域爆燃的 `PreId` = 烈性燃烧瓶（配方节点），所以必须先买 劣质燃烧瓶→燃烧瓶→烈性燃烧瓶。
+- **配方节点显隐**：`FurniturePlanNodes.Build`（0x3EB7770）对 `GetFurniturePlanBuyDefenseLv(id) == int.MaxValue`
+  （0x3FA1CF0）的配方节点**整条不显示**，`IsFurniturePlanGated`（0x3613170）同判——界面看起来"前置不存在"，
+  后端却按 PreId 拒绝。
+- **取列规则（根因）**：`GetDefenseUnlockRecipes(row)`（0x3FA0520）——当前角色 1~4 取
+  `unlock_recipes_P{role}`（0x80/0x88/0x90/0x98），该列 null/空则**回退通用列** `unlock_recipes`（0x78），
+  单元素 [0] 视为无；`GetCurrentPlayerSelectId`（0x3F9FAC0）= `GameSaveData.PlayerSelectId`（0xB0）。
+  `GetDefenseRequiredLevelForRecipe`（0x3FA0290）——在本角色取到的列里 → 返回等级；不在但
+  `IsRecipeListedInAnyDefenseColumn`（0x3FB9F30，通用+四列任一含）→ 返回 **int.MaxValue（"本角色学不到"）**；
+  都不在 → 0。
+- **表实值**（RU_gate_trace 2026-12-19 开关往返实证）：Lv2 原值
+  `通用[404,405,406,485,482,500] P1[] P2[485,482,500] P3[] P4[504,505,506,503,485,482,500]`
+  （02:24 旧版并集往返给出四角色列；14:46 修复版首读快照打出通用列）；Lv1、Lv3~8 四角色列全空。
+  首跑日志的 `DefenseLv 2 并集 [...]` 可直接核对。
+- **事故机理**：旧并集只并 P1~P4，把 P1/P3 写成非空 → 打工仔/仓库管理员不再回退通用列 → 404/405/406 判成
+  int.MaxValue → 配方节点隐藏 + 后端 gated；大学生/退伍军人原生就是如此（官方分列本就把燃烧瓶锁给打工仔线）。
+  烈焰配方/广域爆燃因白名单已清而可见，但前置烈性燃烧瓶谁都买不到 → 成了标价孤根。更新前四角色列全空，
+  并集是空操作，所以问题在这次更新后才暴露。
+- **修复**：并集目标改为「通用列 ∪ P1~P4」，仅对本行存在角色列（任一列含非 0）的行生效；全空行保持为空、
+  照旧回退（EndlessGuard / RedAlertTowers 往通用列 Lv4 追加 99005~99007 的塔配方不受影响）；通用列只做
+  首读快照、从不改写（还原路径只还原四角色列）。效果：四个角色都拿到全部防御配方，燃烧瓶三节在家具规划里
+  按生存点逐节可买——`ProficiencyManager.SyncLevelTableUnlocks`（0x356B2A0）跳过 purchase-only 配方、
+  `TryGetFurniturePlanAutoUnlock`（0x3FC1500）对 Cost>0 的节点返回 false，不会按防御等级白送。
+- **已知边界**：小猫（PlayerSelectId=5）不在 1~4 内，恒走通用列回退，本开关不覆盖（与官方一致）。
+  首启第一轮若 Talent 表未就绪，`Apply` 返回 null 丢弃本轮日志行，DefenseLv 的「-> 并集」迁移行不会出现在
+  首启日志（既有现象，非本次引入；开关往返时才看得到「原 …」）。
+- **验证清单（装机）**：开「防御配方互通」+「生存规划全角色」重进游戏，日志
+  `DefenseLv 2 并集 [404,405,406,485,482,500,504,505,506,503]`（通用列在前）；家具规划 → 防御设施 出现
+  劣质燃烧瓶→燃烧瓶→烈性燃烧瓶→烈焰配方/广域爆燃 整条；任一角色攒够生存点逐节买到烈焰配方/广域爆燃并在
+  「已激活规划」出现；关开关后回到官方分列（打工仔/仓库管理员仍有燃烧瓶链，其余角色消失）。
 
 ## 3. 实现选型
 
@@ -104,7 +153,7 @@
 | Character.UnlockAll | true | 可选角色全解锁：大学生、仓库管理员不做前置剧情直接可选；无尽模式角色不在此列（见 §14） |
 | UnlockVine | true | 藤蔓全角色：任何角色收庄稼可能捡到爬山虎种子、能种藤蔓（原生仅大学生）；防御门槛保留官方 |
 | UnlockFlowerSeeds | true | 花种子全角色：任何角色收庄稼可能捡到花朵种子（原生仅大学生）；2026-10-24 默认改 true |
-| ShareDefenseRecipes | true | 防御配方互通（本版官方已统一，空转留作保险） |
+| ShareDefenseRecipes | true | 防御配方互通：四角色都拿到全部防御配方（含通用列的燃烧瓶，见 §2.7）；不是白送，付费配方仍花生存点 |
 | Defense.UnlockWaveOps | true | 尸潮期操作解锁：丧尸进攻期间防御设施照样能装、能挪、能拆、能修（含机器人）；注意会降低难度（见 §13） |
 | Plan.ClearPool | true | 生存规划全角色：46 项功能类专属规划谁都能刷能买（已购不退；房屋扩建类不通融）；false=还原 |
 | Plan.VaseRecipe | true | 花瓶全角色：制作等级 1 谁都能学做花瓶（原生仅大学生剧情送）；false=还原 |
@@ -191,6 +240,14 @@ cfg 文件名 `com.local.survivallog.roleunlock.cfg`（Guid `com.local.survivall
   它只核表字段，核不了选人页的判定结构，游戏更新后要人工看一眼选人页；同次把内嵌 `modcenter.json` 整体迁到
   mcSpec 3（套件指南 §10.2：删 id/en/suite/order/def/普通 type）——只有 ModCenter 2.5.0 起认得 mcSpec 3，
   更早的面板会整单忽略、详情页退化为仅启停（配置项与使用说明都不显示，仍可手改 cfg）。
+- **2026-12-19 修复（v1.14.1，build 27500070）：游戏更新后燃烧瓶解锁失效**——根因是 ShareDefenseRecipes 旧并集（只并
+  P1~P4）在新表结构下屏蔽了通用列回退，燃烧瓶三节配方对全部角色变成"本角色学不到"、家具规划里整条隐藏，
+  烈焰配方/广域爆燃失去前置（机制与证据见 §2.7）。改动：`RoleTable.Apply` 的并集目标改为「通用列 ∪ P1~P4」，
+  只对本行有角色列的行生效；通用列只读快照（新增 `OrigCommon`），从不改写。cfg 说明同步改写（防御配方互通
+  不再是"留作保险"；生存规划全角色补家具规划强化节点一句）。依赖登记追加 `Config_DefenseLv.unlock_recipes`。
+  同次核对：家具规划里规划卡强化节点的角色锁读的就是 `Config_Talent.PlayerSelectId`，`Plan.ClearPool` 已覆盖，
+  无需新代码。未处理：Talent 基线仍是 46/77（现表 88/77，新增 42 条多为退伍军人线），新表未 dump、描述核对不了，
+  ⚠ 留给作者核对后更新。
 
 ## 9. 交易解锁（2026-11-02，v1.8.0；本 mod 首个非角色线功能 + 首个 Harmony 补丁线）
 
