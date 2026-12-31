@@ -1,0 +1,88 @@
+{
+  "contractSpec": 1,
+  "verifiedGamekb": "",
+  "hooks": [
+    { "type": "GameCore.HotUpdate.Battle.Logic.ACT_RobotEnqueueRepairChore", "member": "Run", "kind": "harmony", "sig": "(ThinkingBtArgs)", "why": "机器人入队维修单时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.ACT_RobotHasRepairChore", "member": "Run", "kind": "harmony", "sig": "(ThinkingBtArgs)", "why": "机器人检维修单时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.ACT_RobotHasWork", "member": "Run", "kind": "harmony", "sig": "(ThinkingBtArgs)", "why": "机器人判活时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.Furniture", "member": "GetAvailableFurnitureFuncsForRecommend", "kind": "harmony", "sig": "()", "why": "防御位家具推荐功能列表进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.Furniture", "member": "ProcessSelect", "kind": "harmony", "sig": "(long,Vector3,long,Vector3,Quaternion)", "why": "防御位家具点击菜单进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.InstallPlanManager", "member": "IsTowerSlotLockedByWave", "kind": "harmony", "sig": "(string)", "why": "安装/移动防御位时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.RobotComponent", "member": "TickRepairWake", "kind": "harmony", "sig": "(BaseAgent,float)", "why": "机器人唤醒维修时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.TowerDefensePlanBridge", "member": "OnQueryWaveOperationLocked", "kind": "harmony", "why": "拆除查询时进入尸潮操作放行作用域" },
+    { "type": "GameCore.HotUpdate.Battle.Logic.TowerWaveManager", "member": "IsWaveOperationLocked", "kind": "harmony", "sig": "()", "ret": "bool", "why": "调用栈作用域内将尸潮防御操作锁改返 false" },
+    { "type": "GameCore.HotUpdate.GameKey", "member": "get_GlobalSetting_RebirthMaxChances", "kind": "harmony", "sig": "()", "ret": "int", "static": true, "why": "大重生机会上限返回 999 绕过进程级静态缓存" },
+    { "type": "GameCore.HotUpdate.ReduxUI.Reducer_Web_TradeUI", "member": "ConsumeActiveShelfStock", "kind": "harmony", "sig": "(int,Dictionary<int,int>)", "why": "交易扣库后删货架快照以触发下次重抽满货架" }
+  ],
+  "tables": [
+    {
+      "table": "Config_GlobalSetting",
+      "accessor": "TryGet_Config_GlobalSetting",
+      "cols": ["Params3"],
+      "keys": ["Plant_RareSeedDiscover", "Plant_FlowerSeedDiscover", "Explore_DailyOnceMaps"],
+      "watch": ["schema", "rowSemantics"],
+      "invariant": "清空 Params3 放开藤蔓/花种角色白名单与每日一次探索点限制"
+    },
+    {
+      "table": "Config_DefenseLv",
+      "cols": ["Lv", "unlock_recipes", "unlock_recipes_P1", "unlock_recipes_P2", "unlock_recipes_P3", "unlock_recipes_P4"],
+      "watch": ["schema", "newRows"],
+      "invariant": "有角色列的行将 P1~P4 与通用列合并并集，全空行不写以保留回退"
+    },
+    {
+      "table": "Config_Talent",
+      "cols": ["ID", "PlayerSelectId", "Name_Local", "Dec_Local"],
+      "watch": ["schema", "newRows"],
+      "invariant": "清空非家具位专属规划的 PlayerSelectId（按关键词排除扩建类）"
+    },
+    {
+      "table": "Config_ProductionList",
+      "cols": ["craft_level", "show_level"],
+      "keys": [325],
+      "watch": ["schema", "rowSemantics"],
+      "invariant": "花瓶包裹 325 改为 1 级可显示/制作"
+    },
+    {
+      "table": "Config_AttributeStandard",
+      "cols": ["Max", "Des_Local", "Name"],
+      "keys": [101, 102, 103, 105],
+      "watch": ["schema", "rowSemantics"],
+      "invariant": "解除饱腹/心态/精力/生命四条上限封顶 500->CapValue（104 健康不动）"
+    },
+    {
+      "table": "Config_Buff",
+      "cols": ["MaxLayerCount", "Name_Local", "Name"],
+      "keys": ["11..13", "15..19", 11011],
+      "watch": ["schema", "rowSemantics"],
+      "invariant": "同步放开上限增益 buff 叠层锁（14 健康不动）"
+    },
+    {
+      "table": "Config_PlayerSelect",
+      "cols": ["ID", "IsUnlocked", "Name_Local"],
+      "watch": ["schema", "newRows"],
+      "invariant": "可选角色 IsUnlocked 置 true 跳过剧情前置"
+    },
+    {
+      "table": "Config_Furniture",
+      "accessor": "Get_Config_Furniture",
+      "cols": ["SlotType"],
+      "invariant": "WaveOpUnlocker 仅对 SlotType==10 的防御位家具放行尸潮菜单与推荐"
+    }
+  ],
+  "save": {
+    "types": [
+      "GameCore.HotUpdate.GameSaveManager",
+      "GameCore.HotUpdate.GameSaveData",
+      "GameCore.HotUpdate.SaveChildData"
+    ],
+    "invariants": [
+      "TradeShelfRefresher 删除 CurSave.ActiveShelfStock[shelfShopId] 触发下次重抽，不触碰 ActiveShelfRestockDay"
+    ]
+  },
+  "chains": [
+    "RoleTicker.Update -> Config_GlobalSetting / Config_DefenseLv / Config_Talent / Config_ProductionList / Config_AttributeStandard / Config_Buff / Config_PlayerSelect",
+    "Reducer_Web_TradeUI.ConsumeActiveShelfStock -> GameSaveManager.GetGameSaveData().CurSave.ActiveShelfStock.Remove",
+    "GameKey.get_GlobalSetting_RebirthMaxChances -> RebirthChanceUnlocker(返回 999)",
+    "InstallPlanManager / TowerDefensePlanBridge / Furniture / ACT_Robot* / RobotComponent -> WaveOpUnlocker -> TowerWaveManager.IsWaveOperationLocked"
+  ]
+}
